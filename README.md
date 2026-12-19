@@ -55,7 +55,7 @@ _, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", ext: "-new.png")
 | `strip` | `--strip` | Remove optional metadata |
 | `transbug` | `--transbug` | Put the fully transparent color last in the palette |
 | `output` | `--output` | Output file. Can't be used with `ext` |
-| `ext` | `--ext` | Suffix of the output file |
+| `ext` | `--ext` | Suffix of the output file. Can't contain `/` or `\` |
 | `force` | `--force` | Overwrite existing files. Requires `output` or `ext` |
 | `verbose` | `--verbose` | Print status messages. Requires `output` or `ext` |
 

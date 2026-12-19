@@ -168,6 +168,15 @@ RSpec.describe Mpngquant do
         expect(File.binread(infile)).to start_with(png_signature)
       end
 
+      it "rejects ext with a path separator" do
+        FileUtils.mkdir_p(File.join(@dir, "sub", "in"))
+        FileUtils.cp(infile, File.join(@dir, "sub", "in.png"))
+
+        expect { optimize(infile: File.join(@dir, "sub", "in.png"), ext: "/../../escaped.png") }.to raise_error(ArgumentError)
+        expect { optimize(ext: "\\x.png") }.to raise_error(ArgumentError)
+        expect(File.exist?(File.join(@dir, "escaped.png"))).to be(false)
+      end
+
       it "does not write a file when the quality is too low" do
         _, s = optimize(output: out, quality: "100-100", colors: 2)
         expect(s.exitstatus).to eq(99)
@@ -337,8 +346,21 @@ RSpec.describe Mpngquant do
   end
 
   describe "Mpngquant::Pngquant.supported?" do
-    it "is truthy when pngquant exists" do
-      expect(Mpngquant::Pngquant.supported?).to be_truthy
+    it "is true when pngquant exists" do
+      expect(Mpngquant::Pngquant.supported?).to be(true)
+    end
+
+    it "is false when pngquant fails" do
+      Dir.mktmpdir do |dir|
+        path = ENV["PATH"]
+        command = File.join(dir, "pngquant")
+        File.write(command, "#!/bin/sh\nexit 1\n")
+        File.chmod(0o755, command)
+        ENV["PATH"] = dir
+        expect(Mpngquant::Pngquant.supported?).to be(false)
+      ensure
+        ENV["PATH"] = path
+      end
     end
 
     it "is false when pngquant does not exist" do
