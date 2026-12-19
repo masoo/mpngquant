@@ -1,4 +1,5 @@
 require "fileutils"
+require "pathname"
 require "tmpdir"
 
 RSpec.describe Mpngquant do
@@ -22,12 +23,17 @@ RSpec.describe Mpngquant do
       Mpngquant::Pngquant.optimize(infile: infile, **options)
     end
 
+    # The arguments and the keyword arguments passed to Open3.capture2
+    def call_for(**options)
+      call = nil
+      allow(Open3).to receive(:capture2) { |*a, **k| call = [a, k] }
+      optimize(**options)
+      call
+    end
+
     # The arguments passed to pngquant
     def args_for(**options)
-      args = nil
-      allow(Open3).to receive(:capture2) { |*a, **_| args = a }
-      optimize(**options)
-      args
+      call_for(**options).first
     end
 
     # Number of palette entries
@@ -126,6 +132,222 @@ RSpec.describe Mpngquant do
         expect(s.exitstatus).to eq(0)
         expect(File.binread(out)).to start_with(png_signature)
       end
+
+      it "returns no image" do
+        o, _ = optimize(output: out)
+        expect(o).to eq("")
+      end
+
+      it "passes absolute paths to pngquant" do
+        Dir.chdir(@dir) do
+          args = args_for(infile: "in.png", output: "out.png", force: true, verbose: true)
+          expect(args).to eq(["pngquant", "--force", "--verbose", "--output=#{File.absolute_path("out.png")}", infile])
+        end
+      end
+
+      it "passes ext to pngquant" do
+        expect(args_for(ext: "-new.png")).to eq(["pngquant", "--ext=-new.png", infile])
+      end
+
+      it "accepts Pathname" do
+        _, s = optimize(infile: Pathname(infile), output: Pathname(out), map: Pathname(infile))
+        expect(s.exitstatus).to eq(0)
+        expect(File.binread(out)).to start_with(png_signature)
+      end
+
+      it "does not overwrite infile with ext unless force is given" do
+        original = File.binread(infile)
+
+        _, s = optimize(ext: ".png")
+        expect(s.exitstatus).not_to eq(0)
+        expect(File.binread(infile)).to eq(original)
+
+        _, s = optimize(ext: ".png", force: true)
+        expect(s.exitstatus).to eq(0)
+        expect(File.binread(infile)).not_to eq(original)
+        expect(File.binread(infile)).to start_with(png_signature)
+      end
+
+      it "does not write a file when the quality is too low" do
+        _, s = optimize(output: out, quality: "100-100", colors: 2)
+        expect(s.exitstatus).to eq(99)
+        expect(File.exist?(out)).to be(false)
+      end
+
+      it "returns a failed status when infile does not exist" do
+        _, s = optimize(infile: File.join(@dir, "missing.png"), output: out)
+        expect(s.success?).to be(false)
+        expect(File.exist?(out)).to be(false)
+      end
+
+      context "with an image that can't be made smaller" do
+        let(:small) { File.join(@dir, "small.png") }
+
+        before do
+          o, _ = optimize(colors: 2)
+          File.binwrite(small, o)
+        end
+
+        it "returns exit status 98 with skip_if_larger" do
+          o, s = optimize(infile: small, skip_if_larger: true)
+          expect(s.exitstatus).to eq(98)
+          expect(o.b).to start_with(png_signature)
+        end
+
+        it "does not write a file with skip_if_larger" do
+          _, s = optimize(infile: small, skip_if_larger: true, output: out)
+          expect(s.exitstatus).to eq(98)
+          expect(File.exist?(out)).to be(false)
+        end
+      end
+
+      context "with unusual file names" do
+        it "does not pass file names to a shell" do
+          marker = File.join(@dir, "marker")
+          name = File.join(@dir, "a b;$(touch marker)`touch marker`.png")
+          FileUtils.cp(infile, name)
+
+          Dir.chdir(@dir) do
+            _, s = optimize(infile: name, output: "o ut;touch marker.png")
+            expect(s.exitstatus).to eq(0)
+            o, s = optimize(infile: name)
+            expect(s.exitstatus).to eq(0)
+            expect(o.b).to start_with(png_signature)
+          end
+
+          expect(File.binread(File.join(@dir, "o ut;touch marker.png"))).to start_with(png_signature)
+          expect(File.exist?(marker)).to be(false)
+        end
+
+        it "does not run a command for infile starting with a pipe" do
+          marker = File.join(@dir, "marker")
+
+          Dir.chdir(@dir) do
+            expect { optimize(infile: "| touch marker") }.to raise_error(Errno::ENOENT)
+            _, s = optimize(infile: "| touch marker", output: "out.png")
+            expect(s.success?).to be(false)
+          end
+
+          expect(File.exist?(marker)).to be(false)
+        end
+
+        it "does not treat file names starting with a dash as options" do
+          Dir.chdir(@dir) do
+            FileUtils.cp("in.png", "--force.png")
+
+            o, s = optimize(infile: "--force.png")
+            expect(s.exitstatus).to eq(0)
+            expect(o.b).to start_with(png_signature)
+
+            _, s = optimize(infile: "--force.png", output: "-")
+            expect(s.exitstatus).to eq(0)
+            expect(File.binread("-")).to start_with(png_signature)
+
+            _, s = optimize(infile: "--force.png", map: "--force.png", output: "--verbose")
+            expect(s.exitstatus).to eq(0)
+            expect(File.binread("--verbose")).to start_with(png_signature)
+          end
+        end
+      end
+    end
+
+    context "when returning the image" do
+      it "reads infile as binary and passes it to the standard input" do
+        args, kwargs = call_for(quality: "50-80")
+        expect(args.last).to eq("-")
+        expect(kwargs[:stdin_data].encoding).to eq(Encoding::BINARY)
+        expect(kwargs[:stdin_data]).to eq(File.binread(infile))
+      end
+
+      it "returns the same image as pngquant" do
+        expected = IO.popen(["pngquant", "--speed=3", "16", "-"], "r+b") do |io|
+          io.write(File.binread(infile))
+          io.close_write
+          io.read
+        end
+
+        o, _ = optimize(speed: 3, colors: 16)
+        expect(o.b).to eq(expected)
+      end
+
+      it "returns the original image when the quality is too low" do
+        o, s = optimize(quality: "100-100", colors: 2)
+        expect(s.exitstatus).to eq(99)
+        expect(o.b).to start_with(png_signature)
+      end
+
+      it "passes all options in one call" do
+        args = args_for(skip_if_larger: true, nofs: true, strip: true, transbug: true,
+          quality: "50-80", speed: 3, posterize: 2, colors: 64, map: infile)
+        expect(args).to eq(["pngquant", "--skip-if-larger", "--nofs", "--strip", "--transbug",
+          "--quality=50-80", "--speed=3", "--posterize=2", "--map=#{File.absolute_path(infile)}", "64", "-"])
+      end
+
+      it "accepts numbers given as strings" do
+        args = args_for(speed: "3", posterize: "2", floyd: "0.5", colors: "64")
+        expect(args).to eq(["pngquant", "--speed=3", "--posterize=2", "--floyd=0.5", "64", "-"])
+      end
+
+      it "accepts floyd: 0 together with nofs: false" do
+        expect(args_for(nofs: false, floyd: 0)).to eq(["pngquant", "--floyd=0.0", "-"])
+      end
+
+      it "passes a value as one argument" do
+        expect(args_for(quality: "50 --force")).to eq(["pngquant", "--quality=50 --force", "-"])
+      end
+
+      it "does not split a value into options" do
+        _, s = optimize(quality: "50 --force")
+        expect(s.success?).to be(false)
+      end
+
+      it "raises for values that are not numbers" do
+        expect { optimize(speed: "fast") }.to raise_error(ArgumentError)
+        expect { optimize(posterize: "x") }.to raise_error(ArgumentError)
+        expect { optimize(colors: "many") }.to raise_error(ArgumentError)
+        expect { optimize(floyd: "full") }.to raise_error(ArgumentError)
+      end
+
+      it "raises when infile does not exist" do
+        expect { optimize(infile: "./spec/missing.png") }.to raise_error(Errno::ENOENT)
+      end
+
+      {
+        "colors below 2" => {colors: 1},
+        "colors above 256" => {colors: 257},
+        "negative colors" => {colors: -5},
+        "speed above 11" => {speed: 12},
+        "posterize above 4" => {posterize: 9},
+        "floyd above 1" => {floyd: 2},
+        "quality that is not a range" => {quality: "abc"}
+      }.each do |name, options|
+        it "returns a failed status for #{name}" do
+          o, s = optimize(**options)
+          expect(s.success?).to be(false)
+          expect(o).to eq("")
+        end
+      end
+
+      it "returns a failed status for a file that is not a PNG" do
+        o, s = optimize(infile: __FILE__)
+        expect(s.success?).to be(false)
+        expect(o).to eq("")
+      end
+    end
+  end
+
+  describe "Mpngquant::Pngquant.supported?" do
+    it "is truthy when pngquant exists" do
+      expect(Mpngquant::Pngquant.supported?).to be_truthy
+    end
+
+    it "is false when pngquant does not exist" do
+      path = ENV["PATH"]
+      ENV["PATH"] = Dir.mktmpdir
+      expect(Mpngquant::Pngquant.supported?).to be(false)
+    ensure
+      FileUtils.rmdir(ENV["PATH"]) unless ENV["PATH"] == path
+      ENV["PATH"] = path
     end
   end
 end
