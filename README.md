@@ -22,9 +22,44 @@ Or install it yourself as:
 
 ## Usage
 
+`optimize` returns the optimized image and the exit status (`Process::Status`) of pngquant.
+
 ```ruby
-o, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.jpg", quality: "50-80")
+o, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", quality: "50-80")
+File.binwrite("out.png", o) if s.success?
 ```
+
+With `output` or `ext`, pngquant writes the image to a file instead.
+
+```ruby
+# Writes to out.png
+_, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", output: "out.png", force: true)
+
+# Writes to ./spec/test-new.png
+_, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", ext: "-new.png")
+```
+
+### Options
+
+| Option | pngquant | Description |
+| --- | --- | --- |
+| `infile` | `pngfile` | Input file (required) |
+| `colors` | `ncolors` | Maximum number of colors (2-256) |
+| `quality` | `--quality` | `"min-max"` (0-100). The exit status is 99 if the result is below min |
+| `speed` | `--speed` | 1 (slow) to 11 (fast) |
+| `floyd` | `--floyd` | Dithering level (0-1). Can't be used with `nofs` |
+| `nofs` | `--nofs` | Disable dithering |
+| `posterize` | `--posterize` | Number of least significant bits to truncate (0-4) |
+| `map` | `--map` | PNG file whose palette is used |
+| `skip_if_larger` | `--skip-if-larger` | The exit status is 98 if the result isn't small enough |
+| `strip` | `--strip` | Remove optional metadata |
+| `transbug` | `--transbug` | Put the fully transparent color last in the palette |
+| `output` | `--output` | Output file. Can't be used with `ext` |
+| `ext` | `--ext` | Suffix of the output file |
+| `force` | `--force` | Overwrite existing files. Requires `output` or `ext` |
+| `verbose` | `--verbose` | Print status messages. Requires `output` or `ext` |
+
+Combinations that can't be used raise `ArgumentError`.
 
 ## Development
 
