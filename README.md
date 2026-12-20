@@ -31,7 +31,7 @@ o, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", quality: "50-80")
 File.binwrite("out.png", o) if s.success?
 ```
 
-With `output` or `ext`, pngquant writes the image to a file instead.
+With `output` or `ext`, the image is written to a file instead. An error while writing the file raises `SystemCallError`.
 
 ```ruby
 # Writes to out.png

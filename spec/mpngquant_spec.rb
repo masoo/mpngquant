@@ -26,7 +26,11 @@ RSpec.describe Mpngquant do
     # The arguments and the keyword arguments passed to Open3.capture2
     def call_for(**options)
       call = nil
-      allow(Open3).to receive(:capture2) { |*a, **k| call = [a, k] }
+      status = instance_double(Process::Status, success?: false)
+      allow(Open3).to receive(:capture2) do |*a, **k|
+        call = [a, k]
+        ["", status]
+      end
       optimize(**options)
       call
     end
@@ -141,12 +145,101 @@ RSpec.describe Mpngquant do
       it "passes absolute paths to pngquant" do
         Dir.chdir(@dir) do
           args = args_for(infile: "in.png", output: "out.png", force: true, verbose: true)
-          expect(args).to eq(["pngquant", "--force", "--verbose", "--output=#{File.absolute_path("out.png")}", infile])
+          expect(args[0..2]).to eq(["pngquant", "--force", "--verbose"])
+          expect(args[3]).to match(%r{\A--output=/.+/out\.png\z})
+          expect(args[4]).to eq(infile)
+          expect(args.length).to eq(5)
         end
       end
 
-      it "passes ext to pngquant" do
-        expect(args_for(ext: "-new.png")).to eq(["pngquant", "--ext=-new.png", infile])
+      it "lets pngquant write into a private directory" do
+        args = args_for(output: out)
+        work = args[1].delete_prefix("--output=")
+        expect(File.dirname(work)).not_to eq(@dir)
+        expect(File.basename(work)).to eq("out.png")
+        expect(args_for(ext: "-new.png")[1]).to match(%r{\A--output=/.+/in-new\.png\z})
+      end
+
+      it "names the file like pngquant with ext" do
+        {"a.png" => "a-new.png", "b.PNG" => "b-new.png", "c.dat" => "c.dat-new.png", "d.Png" => "d.Png-new.png", "e" => "e-new.png", ".png" => "-new.png"}.each do |name, expected|
+          FileUtils.cp(infile, File.join(@dir, name))
+          _, s = optimize(infile: File.join(@dir, name), ext: "-new.png")
+          expect(s.exitstatus).to eq(0)
+          expect(File.binread(File.join(@dir, expected))).to start_with(png_signature)
+        end
+      end
+
+      it "leaves no temporary files" do
+        optimize(output: out)
+        optimize(output: out, force: true)
+        optimize(output: out)
+        optimize(ext: "-new.png", quality: "100-100", colors: 2)
+        expect(Dir.children(@dir).sort).to eq(["in.png", "out.png"])
+      end
+
+      it "creates the file with the default permissions" do
+        umask = File.umask(0o027)
+        optimize(output: out)
+        expect(File.stat(out).mode & 0o777).to eq(0o640)
+        optimize(output: out, force: true)
+        expect(File.stat(out).mode & 0o777).to eq(0o640)
+      ensure
+        File.umask(umask)
+      end
+
+      it "raises when the output file can't be written" do
+        expect { optimize(output: File.join(@dir, "missing", "out.png")) }.to raise_error(Errno::ENOENT)
+        expect { optimize(output: File.join(@dir, "missing", "out.png"), force: true) }.to raise_error(Errno::ENOENT)
+      end
+
+      context "with symbolic links" do
+        let(:victim) { File.join(@dir, "victim") }
+
+        before { File.write(victim, "victim") }
+
+        it "does not follow a link at the temporary path of pngquant" do
+          File.symlink(victim, "#{out}.tmp")
+          File.symlink(victim, File.join(@dir, "in-new.png.tmp"))
+
+          _, s = optimize(output: out)
+          expect(s.exitstatus).to eq(0)
+          _, s = optimize(output: out, force: true)
+          expect(s.exitstatus).to eq(0)
+          _, s = optimize(ext: "-new.png")
+          expect(s.exitstatus).to eq(0)
+
+          expect(File.read(victim)).to eq("victim")
+          expect(File.binread(out)).to start_with(png_signature)
+          expect(File.binread(File.join(@dir, "in-new.png"))).to start_with(png_signature)
+        end
+
+        it "does not write through a link at the output path" do
+          File.symlink(victim, out)
+
+          _, s = optimize(output: out)
+          expect(s.success?).to be(false)
+          expect(File.symlink?(out)).to be(true)
+          expect(File.read(victim)).to eq("victim")
+        end
+
+        it "replaces a link at the output path with force" do
+          File.symlink(victim, out)
+
+          _, s = optimize(output: out, force: true)
+          expect(s.exitstatus).to eq(0)
+          expect(File.symlink?(out)).to be(false)
+          expect(File.binread(out)).to start_with(png_signature)
+          expect(File.read(victim)).to eq("victim")
+        end
+
+        it "does not create the target of a dangling link" do
+          target = File.join(@dir, "dangling-target")
+          File.symlink(target, out)
+
+          _, s = optimize(output: out)
+          expect(s.success?).to be(false)
+          expect(File.exist?(target)).to be(false)
+        end
       end
 
       it "accepts Pathname" do

@@ -1,5 +1,7 @@
 require "mpngquant/version"
 require "open3"
+require "securerandom"
+require "tmpdir"
 
 module Mpngquant
   class Error < StandardError; end
@@ -18,7 +20,7 @@ module Mpngquant
       # Optimize a PNG image with pngquant.
       #
       # Without +output+ and +ext+, the optimized image is returned as a String.
-      # With either of them, pngquant writes the image to a file instead.
+      # With either of them, the image is written to a file instead.
       #
       # @param infile [String, Pathname] input PNG file
       # @param force [Boolean] overwrite existing files (requires output or ext)
@@ -37,6 +39,7 @@ module Mpngquant
       # @param transbug [Boolean] put the fully transparent color last in the palette
       # @return [Array(String, Process::Status)] standard output and exit status of pngquant
       # @raise [ArgumentError] if the options can't be combined or a value is out of range
+      # @raise [SystemCallError] if the output file can't be written
       def optimize(infile:, force: nil, skip_if_larger: nil,
         ext: nil, quality: nil, speed: nil, nofs: nil,
         posterize: nil, strip: nil, verbose: nil,
@@ -62,20 +65,65 @@ module Mpngquant
         args << "--speed=#{parse_integer(:speed, speed, 1..11)}" unless speed.nil?
         args << "--posterize=#{parse_integer(:posterize, posterize, 0..4)}" unless posterize.nil?
         args << "--floyd=#{parse_floyd(floyd)}" unless floyd.nil?
-        args << "--ext=#{ext}" unless ext.nil?
         # Absolute paths keep names such as "-" or "16" from being parsed as arguments.
-        args << "--output=#{File.absolute_path(output)}" unless output.nil?
         args << "--map=#{File.absolute_path(map)}" unless map.nil?
         args << parse_integer(:colors, colors, 2..256).to_s unless colors.nil?
 
         if to_file
-          Open3.capture2(*args, File.absolute_path(infile))
+          path = output.nil? ? output_path(File.absolute_path(infile), ext.to_s) : File.absolute_path(output)
+          write_file(args, File.absolute_path(infile), path, force)
         else
           Open3.capture2(*args, "-", stdin_data: File.binread(infile))
         end
       end
 
       private
+
+      # The path pngquant uses for --ext
+      def output_path(infile, ext)
+        base = (infile.length > 4 && infile.end_with?(".png", ".PNG")) ? infile[0...-4] : infile
+        base + ext
+      end
+
+      # pngquant writes to "<output>.tmp" first and follows a symbolic link placed there,
+      # so it must not write into a directory other users can write to. Let it write
+      # into a private directory, then put the file in place.
+      def write_file(args, infile, path, force)
+        Dir.mktmpdir("mpngquant") do |dir|
+          name = File.basename(path)
+          work = File.join(dir, name.include?("/") ? "out.png" : name)
+          # Without force, pngquant refuses to overwrite an existing file and reports it.
+          refused = !force && (File.symlink?(path) || File.exist?(path))
+          File.write(work, "") if refused
+
+          result = Open3.capture2(*args, "--output=#{work}", infile)
+          install(work, path, force) if !refused && result[1].success? && File.exist?(work)
+          result
+        end
+      end
+
+      # O_EXCL never follows a symbolic link, and rename replaces one instead of following it.
+      def install(work, path, force)
+        return copy_exclusive(work, path) unless force
+
+        temp = File.join(File.dirname(path), ".#{File.basename(path)}.#{SecureRandom.hex(8)}.tmp")
+        copy_exclusive(work, temp)
+        begin
+          File.rename(temp, path)
+        rescue SystemCallError
+          File.unlink(temp)
+          raise
+        end
+      end
+
+      def copy_exclusive(from, to)
+        File.open(to, File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o666) do |file|
+          IO.copy_stream(from, file)
+        rescue SystemCallError
+          File.unlink(to)
+          raise
+        end
+      end
 
       # pngquant converts numbers with atoi, so values out of range can wrap around
       # and be accepted. Check them here.
