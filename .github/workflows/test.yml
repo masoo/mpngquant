@@ -59,3 +59,16 @@ jobs:
           ruby-version: "3.4"
           bundler-cache: true
       - run: bundle exec rake
+      - name: Diagnose map (temporary)
+        if: always()
+        run: |
+          note() { echo "::notice title=$1::$(printf '%s' "$2" | head -c 900 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; }
+          pngquant 16 - < spec/test.png > indexed16.png || true
+          pngquant 256 - < spec/test.png > indexed256.png || true
+          for m in spec/test.png indexed16.png indexed256.png; do
+            out=$(pngquant --verbose --map "$m" - < spec/test.png 2>&1 >/dev/null; echo "exit=$?")
+            note "map $m stdin" "$out"
+            out=$(pngquant --map "$m" --output diag-out.png --force spec/test.png 2>&1; echo "exit=$?")
+            note "map $m file" "$out"
+          done
+          note "version" "$(pngquant --version 2>&1; pngquant --help 2>&1 | head -3)"
