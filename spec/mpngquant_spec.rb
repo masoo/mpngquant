@@ -98,7 +98,8 @@ RSpec.describe Mpngquant do
     context "when writing to a file" do
       around do |example|
         Dir.mktmpdir do |dir|
-          @dir = dir
+          # Dir.pwd resolves symbolic links, and the temporary directory of macOS is one.
+          @dir = File.realpath(dir)
           FileUtils.cp("./spec/test.png", File.join(dir, "in.png"))
           example.run
         end

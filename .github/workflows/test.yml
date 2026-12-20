@@ -43,3 +43,19 @@ jobs:
           pngquant --version
       - run: bundle install
       - run: bundle exec rake
+
+  # Homebrew provides pngquant 3.
+  pngquant3:
+    name: macOS (pngquant 3)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pngquant
+        run: |
+          brew install pngquant
+          pngquant --version
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec rake
