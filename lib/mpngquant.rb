@@ -8,13 +8,11 @@ module Mpngquant
   class Pngquant
     class << self
       # Whether pngquant exists or not?
-      # @return [True] "pngquant" exists,
-      #         [False] "pngquant" NOT exists
+      # @return [Boolean] true if "pngquant" exists and runs, false otherwise
       def supported?
-        args = ["pngquant", "--version"]
-        _, s = Open3.capture2(*args)
-        s
-      rescue Errno::ENOENT
+        _, s = Open3.capture2("pngquant", "--version")
+        s.success?
+      rescue SystemCallError
         false
       end
 
@@ -26,7 +24,7 @@ module Mpngquant
       # @param infile [String, Pathname] input PNG file
       # @param force [Boolean] overwrite existing files (requires output or ext)
       # @param skip_if_larger [Boolean] only keep the result if it is small enough (exit status 98 if not)
-      # @param ext [String] suffix of the output file, which is written next to infile
+      # @param ext [String] suffix of the output file, which is written next to infile (no path separators)
       # @param quality [String, Integer] "min-max" (0-100, exit status 99 if below min)
       # @param speed [Integer] 1 (slow) to 11 (fast)
       # @param nofs [Boolean] disable Floyd-Steinberg dithering
@@ -48,6 +46,8 @@ module Mpngquant
 
         raise ArgumentError, "output and ext can't be used together" if output && ext
         raise ArgumentError, "nofs and floyd can't be used together" if nofs && floyd
+        # A separator would let ext point to a directory other than the one of infile.
+        raise ArgumentError, "ext can't contain a path separator" if ext && ext.to_s.match?(%r{[/\\]})
         raise ArgumentError, "force requires output or ext" if force && !to_file
         # pngquant 3 prints status messages to stdout, which would corrupt the returned image.
         raise ArgumentError, "verbose requires output or ext" if verbose && !to_file
