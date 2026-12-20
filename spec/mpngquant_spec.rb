@@ -302,12 +302,23 @@ RSpec.describe Mpngquant do
       end
 
       it "passes a value as one argument" do
-        expect(args_for(quality: "50 --force")).to eq(["pngquant", "--quality=50 --force", "-"])
+        expect(args_for(infile: "./spec/test.png", map: "./spec/a b --force.png").length).to eq(3)
       end
 
-      it "does not split a value into options" do
-        _, s = optimize(quality: "50 --force")
-        expect(s.success?).to be(false)
+      it "does not accept options in a value" do
+        expect { optimize(quality: "50 --force") }.to raise_error(ArgumentError)
+        expect { optimize(quality: "50\n--force") }.to raise_error(ArgumentError)
+      end
+
+      it "accepts every form of quality" do
+        {"80" => "80", 80 => "80", "-80" => "-80", "50-" => "50-", "0-100" => "0-100"}.each do |quality, arg|
+          expect(args_for(quality: quality)).to eq(["pngquant", "--quality=#{arg}", "-"])
+        end
+      end
+
+      it "accepts the limits of the ranges" do
+        expect(args_for(speed: 1, posterize: 0, floyd: 0, colors: 2)).to eq(["pngquant", "--speed=1", "--posterize=0", "--floyd=0.0", "2", "-"])
+        expect(args_for(speed: 11, posterize: 4, floyd: 1, colors: 256)).to eq(["pngquant", "--speed=11", "--posterize=4", "--floyd=1.0", "256", "-"])
       end
 
       it "raises for values that are not numbers" do
@@ -328,13 +339,28 @@ RSpec.describe Mpngquant do
         "speed above 11" => {speed: 12},
         "posterize above 4" => {posterize: 9},
         "floyd above 1" => {floyd: 2},
-        "quality that is not a range" => {quality: "abc"}
+        "quality that is not a range" => {quality: "abc"},
+        "speed below 1" => {speed: 0},
+        "negative posterize" => {posterize: -1},
+        "negative floyd" => {floyd: -0.1},
+        "floyd that is not a number" => {floyd: Float::NAN},
+        "quality above 100" => {quality: "50-101"},
+        "quality without numbers" => {quality: "-"},
+        "empty quality" => {quality: ""},
+        "colors that wrap around in pngquant" => {colors: 2**32 + 16},
+        "posterize that wraps around in pngquant" => {posterize: 2**32 + 1},
+        "quality that wraps around in pngquant" => {quality: "4294967346-4294967376"}
       }.each do |name, options|
-        it "returns a failed status for #{name}" do
-          o, s = optimize(**options)
-          expect(s.success?).to be(false)
-          expect(o).to eq("")
+        it "raises for #{name}" do
+          expect(Open3).not_to receive(:capture2)
+          expect { optimize(**options) }.to raise_error(ArgumentError)
         end
+      end
+
+      it "returns a failed status when min is above max in quality" do
+        o, s = optimize(quality: "80-50")
+        expect(s.success?).to be(false)
+        expect(o).to eq("")
       end
 
       it "returns a failed status for a file that is not a PNG" do

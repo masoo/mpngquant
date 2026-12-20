@@ -4,6 +4,8 @@ Wrapper library for pngquant.
 
 ## Installation
 
+Ruby 3.4 or later is required.
+
 First, install pngquant 2.17 or later (2.x). Debian 12 (bookworm) and later provide it as the `pngquant` package.
 
 Add this line to your application's Gemfile:
@@ -59,7 +61,7 @@ _, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", ext: "-new.png")
 | `force` | `--force` | Overwrite existing files. Requires `output` or `ext` |
 | `verbose` | `--verbose` | Print status messages. Requires `output` or `ext` |
 
-Combinations that can't be used raise `ArgumentError`.
+Combinations that can't be used and values out of range raise `ArgumentError`.
 
 ## Development
 
