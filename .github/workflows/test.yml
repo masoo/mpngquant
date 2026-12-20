@@ -1,0 +1,45 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Ruby ${{ matrix.ruby }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["3.4", "4.0"]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pngquant
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pngquant
+          pngquant --version
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - run: bundle exec rake
+
+  # Debian 12 (bookworm) provides pngquant 2.17, the oldest supported version.
+  bookworm:
+    name: Debian bookworm (pngquant 2.17)
+    runs-on: ubuntu-latest
+    container: ruby:3.4-bookworm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pngquant
+        run: |
+          apt-get update
+          apt-get install -y pngquant
+          pngquant --version
+      - run: bundle install
+      - run: bundle exec rake
