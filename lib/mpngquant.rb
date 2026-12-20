@@ -35,7 +35,6 @@ module Mpngquant
       # @param colors [Integer] maximum number of colors (2-256)
       # @param floyd [Numeric] dithering level (0-1)
       # @param output [String, Pathname] output file
-      # @param map [String, Pathname] PNG file whose palette is used
       # @param transbug [Boolean] put the fully transparent color last in the palette
       # @return [Array(String, Process::Status)] standard output and exit status of pngquant
       # @raise [ArgumentError] if the options can't be combined or a value is out of range
@@ -43,7 +42,7 @@ module Mpngquant
       def optimize(infile:, force: nil, skip_if_larger: nil,
         ext: nil, quality: nil, speed: nil, nofs: nil,
         posterize: nil, strip: nil, verbose: nil,
-        colors: nil, floyd: nil, output: nil, map: nil, transbug: nil)
+        colors: nil, floyd: nil, output: nil, transbug: nil)
         to_file = !(output.nil? && ext.nil?)
 
         raise ArgumentError, "output and ext can't be used together" if output && ext
@@ -65,11 +64,10 @@ module Mpngquant
         args << "--speed=#{parse_integer(:speed, speed, 1..11)}" unless speed.nil?
         args << "--posterize=#{parse_integer(:posterize, posterize, 0..4)}" unless posterize.nil?
         args << "--floyd=#{parse_floyd(floyd)}" unless floyd.nil?
-        # Absolute paths keep names such as "-" or "16" from being parsed as arguments.
-        args << "--map=#{File.absolute_path(map)}" unless map.nil?
         args << parse_integer(:colors, colors, 2..256).to_s unless colors.nil?
 
         if to_file
+          # Absolute paths keep names such as "-" or "16" from being parsed as arguments.
           path = output.nil? ? output_path(File.absolute_path(infile), ext.to_s) : File.absolute_path(output)
           write_file(args, File.absolute_path(infile), path, force)
         else
