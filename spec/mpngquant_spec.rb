@@ -62,7 +62,6 @@ RSpec.describe Mpngquant do
       {posterize: 4} => "--posterize=4",
       {floyd: 0.5} => "--floyd=0.5",
       {colors: 16} => "16",
-      {map: "./spec/test.png"} => "--map=#{File.absolute_path("./spec/test.png")}"
     }.each do |options, arg|
       it "supports #{options.keys.first}" do
         o, s = optimize(**options)
@@ -244,7 +243,7 @@ RSpec.describe Mpngquant do
       end
 
       it "accepts Pathname" do
-        _, s = optimize(infile: Pathname(infile), output: Pathname(out), map: Pathname(infile))
+        _, s = optimize(infile: Pathname(infile), output: Pathname(out))
         expect(s.exitstatus).to eq(0)
         expect(File.binread(out)).to start_with(png_signature)
       end
@@ -346,7 +345,7 @@ RSpec.describe Mpngquant do
             expect(s.exitstatus).to eq(0)
             expect(File.binread("-")).to start_with(png_signature)
 
-            _, s = optimize(infile: "--force.png", map: "--force.png", output: "--verbose")
+            _, s = optimize(infile: "--force.png", output: "--verbose")
             expect(s.exitstatus).to eq(0)
             expect(File.binread("--verbose")).to start_with(png_signature)
           end
@@ -381,9 +380,9 @@ RSpec.describe Mpngquant do
 
       it "passes all options in one call" do
         args = args_for(skip_if_larger: true, nofs: true, strip: true, transbug: true,
-          quality: "50-80", speed: 3, posterize: 2, colors: 64, map: infile)
+          quality: "50-80", speed: 3, posterize: 2, colors: 64)
         expect(args).to eq(["pngquant", "--skip-if-larger", "--nofs", "--strip", "--transbug",
-          "--quality=50-80", "--speed=3", "--posterize=2", "--map=#{File.absolute_path(infile)}", "64", "-"])
+          "--quality=50-80", "--speed=3", "--posterize=2", "64", "-"])
       end
 
       it "accepts numbers given as strings" do
@@ -395,8 +394,8 @@ RSpec.describe Mpngquant do
         expect(args_for(nofs: false, floyd: 0)).to eq(["pngquant", "--floyd=0.0", "-"])
       end
 
-      it "passes a value as one argument" do
-        expect(args_for(infile: "./spec/test.png", map: "./spec/a b --force.png").length).to eq(3)
+      it "does not accept the undocumented map option" do
+        expect { optimize(map: "./spec/test.png") }.to raise_error(ArgumentError)
       end
 
       it "does not accept options in a value" do

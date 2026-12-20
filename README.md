@@ -6,7 +6,7 @@ Wrapper library for pngquant.
 
 Ruby 3.4 or later is required.
 
-First, install pngquant 2.17 or later (2.x). Debian 12 (bookworm) and later provide it as the `pngquant` package.
+First, install pngquant 2.17 or later. Both 2.x and 3.x are supported. Debian 12 (bookworm) and later provide 2.x as the `pngquant` package, and Homebrew provides 3.x.
 
 Add this line to your application's Gemfile:
 
@@ -52,7 +52,6 @@ _, s = Mpngquant::Pngquant.optimize(infile: "./spec/test.png", ext: "-new.png")
 | `floyd` | `--floyd` | Dithering level (0-1). Can't be used with `nofs` |
 | `nofs` | `--nofs` | Disable dithering |
 | `posterize` | `--posterize` | Number of least significant bits to truncate (0-4) |
-| `map` | `--map` | PNG file whose palette is used |
 | `skip_if_larger` | `--skip-if-larger` | The exit status is 98 if the result isn't small enough |
 | `strip` | `--strip` | Remove optional metadata |
 | `transbug` | `--transbug` | Put the fully transparent color last in the palette |
